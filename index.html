@@ -126,9 +126,10 @@ input[type=password]{border:2px solid var(--char);border-radius:6px;padding:10px
 .t.or tbody tr:nth-child(even) td{background:var(--orange-soft)}
 .t td.k{font-weight:700;white-space:nowrap}
 .t .num{white-space:nowrap}
-.dc{margin:10px 36px 18px;border-top:2px solid var(--char);padding-top:8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 14px;font-size:10.5px;line-height:1.4}
-.dc b{display:block}
-.dc .full{grid-column:1/-1;color:var(--char-2)}
+.dc{margin:6px 36px 8px;border-top:1px solid var(--line);padding-top:4px;font-size:7.5px;line-height:1.45;color:var(--char-2)}
+.dc b{font-weight:700;color:var(--char)}
+.dc .sp{margin:0 6px;color:var(--line)}
+.dc .full{color:var(--char-2)}
 .wm{position:absolute;left:0;right:0;top:420px;text-align:center;font-size:64px;font-weight:800;color:rgba(255,130,0,.12);transform:rotate(-30deg);pointer-events:none;letter-spacing:.06em;z-index:2}
 
 /* log */
@@ -592,6 +593,8 @@ function buildDoc(req){
   var all=codesFor(f.id,sys), codes=usableCodes(f.id,sys);
   if(req.pick){all=all.filter(function(s){return req.pick.indexOf(s[0])>=0;}); codes=codes.filter(function(s){return req.pick.indexOf(s[0])>=0;});}
   var held=all.length-codes.length;
+  codes=codes.slice().sort(function(x,y){var sx=ORDER.indexOf(x[3]),sy=ORDER.indexOf(y[3]); if(sx!==sy) return sx-sy;
+    var lx=x[5]==null?1e9:+x[5], ly=y[5]==null?1e9:+y[5]; if(lx!==ly) return lx-ly; return x[0].localeCompare(y[0],undefined,{numeric:true});});
   if(req.pick){var ps={}; codes.forEach(function(x){if(x[3])ps[x[3]]=1;}); sys=sys.filter(function(k){return ps[k];});}
 
   // S01
@@ -686,13 +689,8 @@ function buildDoc(req){
   }
 
   var foot='<div class="dc">'+
-    '<div><b>Reference</b>'+esc(req.ref)+'</div>'+
-    '<div><b>Generated</b>'+esc(nice(req.date))+'</div>'+
-    '<div><b>Template</b>'+esc(TEMPLATE)+'</div>'+
-    '<div><b>Technical data</b>'+esc(DATA_REV)+'</div>'+
-    '<div><b>Prepared for</b>'+esc(req.name)+', '+esc(req.company)+'</div>'+
-    '<div><b>Sections</b>'+esc(on.join(" "))+'</div>'+
-    '<div class="full">Uncontrolled once downloaded or printed. Valid on the date of generation. Check zip-clip.com for the current version. Info@Zip-Clip.com · +44 (0) 1686 623 366</div></div>';
+    '<div><b>Ref</b> '+esc(req.ref)+'<span class="sp">·</span><b>Generated</b> '+esc(nice(req.date))+'<span class="sp">·</span><b>Template</b> '+esc(TEMPLATE)+'<span class="sp">·</span><b>Data</b> '+esc(DATA_REV)+'</div>'+
+    '<div class="full">Uncontrolled once downloaded or printed. Valid on the date of generation; check zip-clip.com for the current version. info@zip-clip.com · +44 (0) 1686 623 366</div></div>';
 
   var html='<div class="sheet">'+(DATA_APPROVED?"":'<div class="wm">DRAFT · NOT FOR ISSUE</div>')+'<table class="frame"><thead><tr><td>'+
     '<div class="dh"><img src="'+LOGO+'" alt="Zip-Clip"><div class="r"><b>TECHNICAL DATASHEET</b>'+esc(f.name)+' · Ref '+esc(req.ref)+'</div></div><div class="bar"></div>'+
