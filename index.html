@@ -47,6 +47,13 @@ select,input[type=text],input[type=email],input[type=search]{border:2px solid va
 .chips{display:flex;flex-wrap:wrap;gap:10px}
 .chip{border:2px solid var(--char);background:#fff;border-radius:999px;padding:9px 16px;font-weight:700;cursor:pointer;min-height:44px}
 .chip[aria-pressed="true"]{background:var(--char);color:#fff}
+.pkbar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 8px}
+.pkbar select,.pkbar input{min-height:40px}
+.pklist{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+.pk{display:grid;grid-template-columns:24px 120px 1fr 70px 70px;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer}
+.pk:last-child{border-bottom:0}
+.pk.hd{font-weight:700;background:var(--zebra);cursor:default;position:sticky;top:0}
+.pk input{width:18px;height:18px}
 .secs{display:flex;flex-direction:column;gap:8px}
 .sec{display:flex;gap:14px;align-items:flex-start;padding:12px;border-radius:8px;border:1px solid var(--line);cursor:pointer;background:#fff}
 .sec.on{background:var(--orange-soft);border-color:var(--orange-line)}
@@ -204,8 +211,28 @@ input[type=password]{border:2px solid var(--char);border-radius:6px;padding:10px
         <div class="chips" id="sys"></div>
       </section>
 
+      <section class="card" id="pickCard" aria-labelledby="pkh">
+        <div class="step"><div class="n" id="pkn">3</div><h2 id="pkh">Part codes</h2></div>
+        <p class="hint" style="margin:0 0 10px">Include the whole range for your load systems, or only the lengths and part codes you need.</p>
+        <div class="chips" id="pickMode">
+          <button type="button" class="chip" data-m="all" aria-pressed="true">All part codes</button>
+          <button type="button" class="chip" data-m="some" aria-pressed="false">Choose lengths and part codes</button>
+        </div>
+        <div id="pickBox" hidden>
+          <div class="pkbar">
+            <select id="pkLen" aria-label="Filter by length"></select>
+            <select id="pkSwl" aria-label="Filter by safe working load"></select>
+            <input type="search" id="pkTxt" placeholder="Search code or description" aria-label="Search part codes">
+            <button type="button" class="btn ghost" id="pkAll">Tick shown</button>
+            <button type="button" class="btn ghost" id="pkNone">Clear</button>
+          </div>
+          <div class="pklist" id="pkList"></div>
+          <div class="hint" id="pkCount" aria-live="polite"></div>
+        </div>
+      </section>
+
       <section class="card" aria-labelledby="s3">
-        <div class="step"><div class="n" id="s3n">3</div><h2 id="s3">Information to include</h2></div>
+        <div class="step"><div class="n" id="s3n">4</div><h2 id="s3">Information to include</h2></div>
         <div class="secs" id="secs"></div>
       </section>
     </div>
@@ -437,11 +464,12 @@ var SECTIONS = [
 var DEFAULT_ON = {S01:1,S02:1,S03:1,S04:1,S05:1,S07:1,S08:1,S11:1,S13:1,S99:1};
 
 /* ---------- state ---------- */
-var st = {fid:"RIZE", sys:[], on:Object.assign({},DEFAULT_ON), source:"direct"};
+var st = {fid:"RIZE", sys:[], on:Object.assign({},DEFAULT_ON), source:"direct", pick:null};
+function chosenCodes(fid, sys){var u=usableCodes(fid,sys); return st.pick? u.filter(function(s){return st.pick.indexOf(s[0])>=0;}) : u;}
 
 function setFamily(fid, keepSections){
   if(!FAM[fid]||!famUsable(fid)) return;
-  st.fid=fid; st.sys=famSystems(fid).slice();
+  st.fid=fid; st.sys=famSystems(fid).slice(); st.pick=null;
   if(!keepSections) st.on=Object.assign({},DEFAULT_ON);
   $("fam").value=fid;
   render();
@@ -459,7 +487,7 @@ function setFamily(fid, keepSections){
 $("fam").addEventListener("change",function(){setFamily(this.value);});
 function findCode(){
   var v=$("code").value.trim().toUpperCase(), f=CODE_TO_FAM[v];
-  if(f){setFamily(f); $("codeMsg").textContent=v+" is part of "+FAM[f].name+".";}
+  if(f){setFamily(f); st.pick=[DB.skus.filter(function(s){return s[0].toUpperCase()===v;})[0][0]]; render(); $("codeMsg").textContent=v+" is part of "+FAM[f].name+". It's selected under Part codes; switch to All part codes for the full range.";}
   else {$("codeMsg").textContent=v?("No datasheet is available for part code "+v+" yet."):"";}
 }
 $("codeGo").addEventListener("click",findCode);
@@ -469,7 +497,9 @@ function render(){
   var f=FAM[st.fid], systems=famSystems(st.fid);
   $("famDesc").textContent=f.desc||"";
   $("sysCard").hidden = systems.length===0;
-  $("s3n").textContent = systems.length? "3":"2";
+  $("pkn").textContent = systems.length? "3":"2";
+  $("s3n").textContent = systems.length? "4":"3";
+  renderPick();
   $("sys").innerHTML = systems.map(function(k){
     var kg=(SKUS_BY[st.fid]||[]).filter(function(s){return s[3]===k&&s[4]!=null;}).map(function(s){return s[4];});
     var lab=(SYS_NAME[k]||k)+(kg.length? ", "+Math.max.apply(null,kg)+" kg":"");
@@ -485,19 +515,52 @@ function render(){
   $("sumSys").textContent=systems.length?(st.sys.length?st.sys.join(", "):"None"):"n/a";
   var active=activeSections();
   $("sumSec").textContent=active.length+" of "+SECTIONS.filter(function(s){return s.avail(f,st.sys);}).length;
-  $("sumCodes").textContent=(active.indexOf("S03")>=0||active.indexOf("S04")>=0)?usableCodes(st.fid,st.sys).length:0;
+  $("sumCodes").textContent=(st.pick?"Chosen: ":"All: ")+chosenCodes(st.fid,st.sys).length;
 }
 $("sys").addEventListener("click",function(e){
   var b=e.target.closest(".chip"); if(!b) return;
   var k=b.getAttribute("data-k"), i=st.sys.indexOf(k);
   if(i>=0) st.sys.splice(i,1); else st.sys.push(k);
   st.sys.sort(function(a,b){return ORDER.indexOf(a)-ORDER.indexOf(b);});
+  if(st.pick){var ok=usableCodes(st.fid,st.sys).map(function(x){return x[0];}); st.pick=st.pick.filter(function(c){return ok.indexOf(c)>=0;});}
   render();
 });
 $("secs").addEventListener("change",function(e){
   var id=e.target.getAttribute("data-s"); if(!id) return;
   st.on[id]=e.target.checked; render();
 });
+function uniq(a){var o={};a.forEach(function(x){if(x!=null&&x!=="")o[x]=1;});return Object.keys(o).map(Number).sort(function(a,b){return a-b;});}
+function renderPick(){
+  var codes=usableCodes(st.fid,st.sys);
+  $("pickCard").hidden = codes.length<2;
+  document.querySelectorAll("#pickMode .chip").forEach(function(b){b.setAttribute("aria-pressed",String((b.getAttribute("data-m")==="some")===!!st.pick));});
+  $("pickBox").hidden=!st.pick;
+  if(!st.pick) return;
+  var keep=$("pkLen").getAttribute("data-f")===st.fid;
+  if(!keep){
+    var lens=uniq(codes.map(function(s){return s[5];})), swls=uniq(codes.map(function(s){return s[4];}));
+    $("pkLen").innerHTML='<option value="">Any length</option>'+lens.map(function(v){return '<option value="'+v+'">'+num(v)+' m</option>';}).join("");
+    $("pkSwl").innerHTML='<option value="">Any SWL</option>'+swls.map(function(v){return '<option value="'+v+'">'+num(v)+' kg</option>';}).join("");
+    $("pkLen").hidden=lens.length<2; $("pkSwl").hidden=swls.length<2;
+    $("pkLen").setAttribute("data-f",st.fid);
+  }
+  var L=$("pkLen").value, W=$("pkSwl").value, T=$("pkTxt").value.trim().toLowerCase();
+  var shown=codes.filter(function(s){return (!L||String(s[5])===L)&&(!W||String(s[4])===W)&&(!T||(s[0]+" "+s[2]).toLowerCase().indexOf(T)>=0);});
+  $("pkList").innerHTML='<div class="pk hd"><span></span><span>Code</span><span>Description</span><span>SWL</span><span>Length</span></div>'+
+    shown.map(function(s){var on=st.pick.indexOf(s[0])>=0;
+      return '<label class="pk"><input type="checkbox" data-c="'+esc(s[0])+'"'+(on?" checked":"")+'><span><b>'+esc(s[0])+'</b></span><span>'+esc(s[2])+'</span><span>'+(s[4]!=null?esc(num(s[4]))+' kg':'')+'</span><span>'+(s[5]!=null?esc(num(s[5]))+' m':'')+'</span></label>';}).join("")+
+    (shown.length?"":'<div class="pk"><span></span><span></span><span>No part codes match.</span></div>');
+  $("pkCount").textContent=st.pick.length+" part code"+(st.pick.length===1?"":"s")+" chosen";
+  $("pkList").setAttribute("data-shown",shown.map(function(s){return s[0];}).join("|"));
+}
+$("pickMode").addEventListener("click",function(e){var b=e.target.closest(".chip"); if(!b) return;
+  st.pick = b.getAttribute("data-m")==="some" ? (st.pick||[]) : null; render();});
+["pkLen","pkSwl"].forEach(function(id){$(id).addEventListener("change",renderPick);});
+$("pkTxt").addEventListener("input",renderPick);
+$("pkList").addEventListener("change",function(e){var c=e.target.getAttribute("data-c"); if(!c) return;
+  var i=st.pick.indexOf(c); if(e.target.checked&&i<0) st.pick.push(c); if(!e.target.checked&&i>=0) st.pick.splice(i,1); render();});
+$("pkAll").addEventListener("click",function(){($("pkList").getAttribute("data-shown")||"").split("|").filter(Boolean).forEach(function(c){if(st.pick.indexOf(c)<0) st.pick.push(c);}); render();});
+$("pkNone").addEventListener("click",function(){st.pick=[]; render();});
 function activeSections(){
   var f=FAM[st.fid];
   return SECTIONS.filter(function(s){return s.avail(f,st.sys)&&(s.locked||st.on[s.id]);}).map(function(s){return s.id;});
@@ -517,24 +580,27 @@ function nice(d){return d.toLocaleDateString("en-GB",{day:"numeric",month:"long"
 function buildDoc(req){
   var f=FAM[req.fid], on=req.sections, sys=req.sys, notes=[], body="";
   var has=function(id){return on.indexOf(id)>=0;};
-  var all=codesFor(f.id,sys), codes=usableCodes(f.id,sys), held=all.length-codes.length;
+  var all=codesFor(f.id,sys), codes=usableCodes(f.id,sys);
+  if(req.pick){all=all.filter(function(s){return req.pick.indexOf(s[0])>=0;}); codes=codes.filter(function(s){return req.pick.indexOf(s[0])>=0;});}
+  var held=all.length-codes.length;
+  if(req.pick){var ps={}; codes.forEach(function(x){if(x[3])ps[x[3]]=1;}); sys=sys.filter(function(k){return ps[k];});}
 
   // S01
   var md=mediaFor(f.id);
   body+='<div class="ov"><div class="pimg">'+imgOrPh(md.img, f.name+" product image", "Product image to follow", "Add "+MEDIA_FOLDER+f.id+MEDIA_EXT)+'</div><div class="a"><h1>'+esc(f.name)+'</h1><p>'+esc(f.desc)+'</p><div class="meta"><span>'+esc(f.range)+'</span><span>'+esc(f.cat)+'</span>'+
-    (sys.length?'<span>Systems: '+esc(sys.join(", "))+'</span>':"")+'</div></div>'+
+    (sys.length?'<span>Systems: '+esc(sys.join(", "))+'</span>':"")+(req.pick?'<span>'+req.pick.length+' selected part code'+(req.pick.length===1?'':'s')+'</span>':"")+'</div></div>'+
     '<div class="pf"><b>Prepared for</b>'+esc(req.name)+'<br>'+esc(req.company)+(req.project?'<br>Project: '+esc(req.project):"")+'<br>'+esc(nice(req.date))+'</div></div>';
 
   if(has("S02")){
     var rows=[];
     if(sys.length){
       sys.forEach(function(k){
-        var v={}; all.forEach(function(s){if(s[3]===k&&s[4]!=null)v[s[4]]=1;});
+        var v={}; codes.forEach(function(s){if(s[3]===k&&s[4]!=null)v[s[4]]=1;});
         var vals=Object.keys(v).map(Number).sort(function(a,b){return a-b;});
         if(vals.length) rows.push([SYS_NAME[k]||k, vals.join(" / ")+" kg", vals.length>1?"Lower values apply to stainless wire or specific terminations; see part codes":"Per individual wire support"]);
       });
     }
-    var inner=(f.ratings?'<p><b>Rated loads:</b> '+esc(f.ratings)+'</p>':"")+(rows.length?tbl(["System","Safe working load","Note"],rows):"");
+    var inner=(f.ratings&&!req.pick?'<p><b>Rated loads:</b> '+esc(f.ratings)+'</p>':"")+(rows.length?tbl(["System","Safe working load","Note"],rows):"");
     inner+='<p style="font-size:11.5px">All SWL values include a designed-in safety factor and apply to static, vertical loads only.</p>';
     body+=sec("Safe working loads",inner);
   }
@@ -621,7 +687,7 @@ function buildDoc(req){
     '<div class="dh"><img src="'+LOGO+'" alt="Zip-Clip"><div class="r"><b>TECHNICAL DATASHEET</b>'+esc(f.name)+' · Ref '+esc(req.ref)+'</div></div><div class="bar"></div>'+
     '</td></tr></thead><tfoot><tr><td>'+foot+'</td></tr></tfoot><tbody><tr><td class="body">'+body+'</td></tr></tbody></table></div>';
   if(!DATA_APPROVED) notes.unshift("Watermarked because DATA_APPROVED is false: the technical data is not yet R&D approved.");
-  return {html:html, notes:notes, codes:(has("S03")||has("S04"))?codes.map(function(s){return s[0];}):[]};
+  return {html:html, notes:notes, codes:codes.map(function(s){return s[0];})};
 }
 
 /* ---------- generate ---------- */
@@ -632,16 +698,17 @@ $("gen").addEventListener("click",function(){
   if(!$("cn").checked) problems.push("your agreement to the privacy notice");
   var em=$("em").value.trim(); if(!em || !$("em").checkValidity()) problems.push("a valid email address");
   if(FAM[st.fid] && famSystems(st.fid).length && !st.sys.length) problems.push("at least one load system");
+  if(st.pick && !chosenCodes(st.fid,st.sys).length) problems.push("at least one part code, or choose All part codes");
   if(problems.length){$("err").textContent="Please add "+problems.join(", ")+"."; return;}
   $("err").textContent="";
   var d=new Date(), log=loadLog(), day=ymd(d);
   var seq=log.filter(function(r){return r.ref.indexOf("-"+day+"-")>0;}).length+1;
-  var req={fid:st.fid, sys:st.sys.slice(), sections:activeSections(), name:name, company:company, project:$("pj").value.trim(), email:em, date:d,
+  var req={fid:st.fid, sys:st.sys.slice(), pick:st.pick?chosenCodes(st.fid,st.sys).map(function(s){return s[0];}):null, sections:activeSections(), name:name, company:company, project:$("pj").value.trim(), email:em, date:d,
            ref:"ZC-TDS-"+st.fid+"-"+day+"-"+pad(seq,4)};
   var out=buildDoc(req);
   var ret=new Date(d); ret.setFullYear(ret.getFullYear()+RETENTION_YEARS);
   log.push({ref:req.ref, generated:d.toISOString(), name:name, company:company, project:req.project, email:em, consent:"Y", consentVersion:CONSENT_VER,
-    family:st.fid, systems:req.sys.join(", "), codes:out.codes.join(", "), sections:req.sections.join(" "), template:TEMPLATE, dataRev:DATA_REV,
+    family:st.fid, systems:req.sys.join(", "), scope:req.pick?"Chosen part codes":"All part codes", codes:out.codes.join(", "), sections:req.sections.join(" "), template:TEMPLATE, dataRev:DATA_REV,
     source:st.source, delivery:"Print/PDF", hubspot:HUBSPOT.formGuid?"Sending":"Not connected", retention:ret.toISOString().slice(0,10), notes:DATA_APPROVED?"":"Draft data"});
   saveLog(log);
   sendHubSpot(log[log.length-1], FAM[st.fid].name);
@@ -655,8 +722,8 @@ $("print").addEventListener("click",function(){window.print();});
 $("back").addEventListener("click",function(){show("builder");});
 
 /* ---------- log ---------- */
-var CSV_HEAD=["Doc reference","Generated (date/time)","Requester name","Company","Project reference","Email (if sent)","Consent given (Y/N)","Consent wording version","Family ID","Systems selected","Part codes included","Sections included","Template issue","Data revision","Source page","Delivery","HubSpot contact ID","Retention review date","Notes"];
-var CSV_KEYS=["ref","generated","name","company","project","email","consent","consentVersion","family","systems","codes","sections","template","dataRev","source","delivery","hubspot","retention","notes"];
+var CSV_HEAD=["Doc reference","Generated (date/time)","Requester name","Company","Project reference","Email","Consent given (Y/N)","Consent wording version","Family ID","Systems selected","Scope","Part codes included","Sections included","Template issue","Data revision","Source page","Delivery","HubSpot contact ID","Retention review date","Notes"];
+var CSV_KEYS=["ref","generated","name","company","project","email","consent","consentVersion","family","systems","scope","codes","sections","template","dataRev","source","delivery","hubspot","retention","notes"];
 function renderLog(){
   if(!isAdmin()){$("logCount").textContent="";return;}
   var log=loadLog();
@@ -686,7 +753,7 @@ function setLogField(ref, val){var l=loadLog(); l.forEach(function(r){if(r.ref==
 function sendHubSpot(row, famName){
   if(!HUBSPOT.formGuid) return;
   var parts=row.name.split(/\s+/), first=parts.shift()||"", last=parts.join(" ");
-  var msg="Datasheet "+row.ref+" | "+famName+(row.systems?" | Systems: "+row.systems:"")+" | Sections: "+row.sections+
+  var msg="Datasheet "+row.ref+" | "+famName+(row.systems?" | Systems: "+row.systems:"")+" | Scope: "+row.scope+" | Sections: "+row.sections+
     (row.project?" | Project: "+row.project:"")+(row.codes?" | Codes: "+row.codes:"")+" | Data: "+row.dataRev+" | Template: "+row.template;
   var body={
     submittedAt: Date.now(),
@@ -764,7 +831,7 @@ document.querySelectorAll(".tab").forEach(function(t){t.addEventListener("click"
 
 /* ---------- start ---------- */
 var qs=new URLSearchParams(location.search), p=(qs.get("product")||"").toUpperCase(), c=(qs.get("code")||"").toUpperCase();
-if(c && CODE_TO_FAM[c]){st.source="code link: "+c; setFamily(CODE_TO_FAM[c]); $("code").value=c; $("codeMsg").textContent=c+" is part of "+FAM[CODE_TO_FAM[c]].name+".";}
+if(c && CODE_TO_FAM[c]){st.source="code link: "+c; setFamily(CODE_TO_FAM[c]); st.pick=[DB.skus.filter(function(s){return s[0].toUpperCase()===c;})[0][0]]; render(); $("code").value=c; $("codeMsg").textContent=c+" is part of "+FAM[CODE_TO_FAM[c]].name+".";}
 else if(p && FAM[p]){st.source="product link: "+p; setFamily(p);}
 else setFamily(famUsable("RIZE")?"RIZE":DB.families.filter(function(f){return famUsable(f.id);})[0].id);
 if(!DATA_APPROVED){$("badge").textContent="DRAFT DATA · "+DATA_REV; $("badge").hidden=false;}
