@@ -161,6 +161,7 @@ input[type=password]{border:2px solid var(--char);border-radius:6px;padding:10px
   .dh,.bar,.t th,.pf,.t td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 @media (max-width:700px){h1{font-size:28px}.side{position:static}}
+.inst{margin:0 0 10px;break-inside:avoid;page-break-inside:avoid}.inst img{width:100%;height:auto;display:block}
 .dfig{margin:0 0 14px;break-inside:avoid;page-break-inside:avoid}
 </style>
 </head>
@@ -382,6 +383,7 @@ var MEDIA_EXT = ".png";
 var MEDIA = {
 };
 var DRAWING_FOLDER = "media/drawings/";
+var INSTALL_FOLDER = "media/install/";  /* installation instruction artwork: media/install/FAMILY.png */
 var EXTRA = DB.extra || {};
 var ORDER = ["G","S","Y","P","N","R","B","GY"];
 var SYS_NAME = {R:"R (red)",B:"B (blue)",GY:"GY (green/yellow)"};
@@ -455,7 +457,7 @@ var SECTIONS = [
   {id:"S09",label:"Fire performance",hint:"Fire test and fire-condition load data",avail:function(f){return !!f.fire;}},
   {id:"S10",label:"Seismic performance",hint:"Seismic testing and standards",avail:function(f){return !!f.seismic;}},
   {id:"S11",label:"Applications and substrates",hint:"Where it is used and what it fixes to",avail:function(f){return !!(f.apps||f.subs||f.fixing);}},
-  {id:"S12",label:"Installation summary",hint:"Key installation points",avail:function(f){return !!f.install;}},
+  {id:"S12",label:"Installation",hint:"Installation instructions and key points",avail:function(f){return !!f.install;}},
   {id:"S16",label:"Trade and logistics data",hint:"Weight, commodity code, country of origin and UNSPSC for each part",avail:function(f,s){return usableCodes(f.id,s).some(function(x){var e=EXTRA[x[0]];return e&&(e.wt||e.hs);});}},
   {id:"S15",label:"Downloads and links",hint:"Product page, datasheet and brochure links",avail:function(f){return isLink(f.page)||isLink(f.ds)||isLink(f.br);}},
   {id:"S13",label:"Restrictions and recommendations",hint:"Load, environment and safety limits",locked:true,avail:function(){return true;}},
@@ -656,7 +658,7 @@ function buildDoc(req){
     body+=sec("Applications and substrates",tbl(["Item","Detail"],ar));
   }
 
-  if(has("S12")) body+=sec("Installation summary",'<p>'+esc(f.install)+'</p><p style="font-size:11.5px">Full step-by-step instructions are in the separate installation guide.</p>');
+  if(has("S12")) body+=sec("Installation",'<figure class="inst"><img src="'+INSTALL_FOLDER+esc(f.id)+'.png" alt="'+esc(f.name)+' installation instructions" onerror="this.parentNode.remove()"></figure><p>'+esc(f.install)+'</p><p style="font-size:11.5px">Full step-by-step instructions are in the separate installation guide.</p>');
 
   // S13 always
   var rr=restrictionsFor(f.id).map(function(r){return [r[0],r[1],r[2]];});
